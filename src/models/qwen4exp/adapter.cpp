@@ -45,6 +45,7 @@ public:
             ask.o = &o;
             ask.req.paths = {o.model};
             ask.req.ple_io = o.ple_io;
+            ask.req.ple_file = o.ple_file;
             ask.kv = o.kv;
             ask.context = o.max_context;
             ask.host_available = platform::available_memory();

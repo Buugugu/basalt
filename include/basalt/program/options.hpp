@@ -73,6 +73,9 @@ struct CommonOptions {
     std::string ple_io = model::flag_default::ple_io;
     int64_t engram_cache_rows = model::flag_default::ple_row_cache;
     bool ple_io_given = false;        ///< Explicit --ple-io suppresses automatic selection.
+    /// --ple-file FILE: the n-gram table read from this GGUF file (unsloth's engram *.gguf_file, or a table exported from
+    /// a pack) instead of the pack's own copy; empty: the pack's own table
+    std::string ple_file;
     int diag_rows = model::flag_default::diag_rows;
     /// --diag-gpu-cut N: diagnostic, a two-card split's second card from layer N on, whatever the shares give (0: off)
     int diag_gpu_cut = model::flag_default::diag_gpu_cut;

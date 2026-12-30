@@ -118,6 +118,7 @@ Given on the command line or in a config file ([configuration](../configuration/
 | Setting | What it does here |
 | --- | --- |
 | `--ple-io direct` or `ram` | `direct` (the default) reads the n-gram table's rows from the SSD, so it takes no RAM of its own; `ram` locks the table in RAM at start and reads its rows faster. A rotational disk needs `ram`. |
+| `--ple-file FILE` | Reads the n-gram table from `FILE`, a GGUF holding `per_layer_token_embd.weight` (unsloth's `engram/*.gguf_file` at IQ4_NL, Q5_1, Q8_0 or BF16, or a table exported from a pack), instead of the pack's own copy: its type, row width and row count are the file's, and the width and count must be the model's. The pack's table is then not read, so packs of the same checkpoint (quantizations, abliterations) can share one table file instead of each holding a 10.7 GiB copy; `--ple-io` and the `--ple-*` settings apply to it as to the pack's own. |
 | `--kv` | `fp16` (default), `int8` (recommended) or `nvfp4` (7.0 KB a token against int8's 11.8; opt-in, [KV cache](#kv-cache-formats)). `k8v4` and `k8v5` are accepted as on Flash-Next and are not measured on this model. |
 | `--max-context` | Default 8,192, up to 1,048,576. |
 | `--drafter`, `--spec` | `dmtp` when the pack has DMTP and MTP on one card or beside a peer, otherwise `dflash2` if present, then `mtp`. `--spec` defaults to 8 and `0` turns drafting off ([drafting](#drafting)). |

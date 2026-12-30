@@ -21,6 +21,7 @@
 #include "basalt/models/qwen4exp/kernels/hc_fp8_mix.hpp"
 #include "basalt/models/qwen4exp/kernels/hc_fused.hpp"
 #include "basalt/models/qwen4exp/kernels/kv_disk.hpp"
+#include "basalt/models/qwen4exp/kernels/ngram.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
 #include "basalt/program/image_loan.hpp"
 #include "basalt/model/memory_plan.hpp"
@@ -149,6 +150,13 @@ uint64_t tensor_bytes(const core::Json* tensors, const std::string& name) {
     const core::Json* t = tensors ? tensors->get(name) : nullptr;
     const core::Json* b = t ? t->get("bytes") : nullptr;
     return b ? b->u64() : 0;
+}
+
+// The n-gram table the engine will read, in bytes: --ple-file's file when one is given (the type and row width are the
+// file's, so its bytes can differ from the pack's own table), else the pack's own tensor.
+uint64_t ple_table_bytes(const model::LoadRequest& req, const core::Json* tensors) {
+    if (!req.ple_file.empty()) return basalt::kernels::PleTable::table_bytes(req.ple_file);
+    return tensor_bytes(tensors, "per_layer_token_embd.weight");
 }
 
 // Bound the weights at BF16 width for the same key-head slice the start takes.
@@ -700,7 +708,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
                 c.workspace += b.vram;
             }
         }
-        const uint64_t ple = ask.req.ple_io == "ram" ? tensor_bytes(tensors, "per_layer_token_embd.weight") : 0;
+        const uint64_t ple = ask.req.ple_io == "ram" ? ple_table_bytes(ask.req, tensors) : 0;
         c.workspace += core::pin_mapping_bytes(p.host.pinned + ple);
     }
 
@@ -857,7 +865,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     p.host.experts = n_experts - on_gpus_full;
     p.host.expert_bytes = experts_bytes;
     p.host.pinned += checkpoints + peer_prompt.host;
-    if (const uint64_t ple = tensor_bytes(tensors, "per_layer_token_embd.weight"); ple > 0) {
+    if (const uint64_t ple = ple_table_bytes(ask.req, tensors); ple > 0) {
         p.host.ple_mode = ask.req.ple_io;
         if (ask.req.ple_io == "ram") p.host.ple = ple;
     }

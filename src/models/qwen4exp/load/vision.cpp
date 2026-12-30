@@ -41,8 +41,12 @@ int vision(Context& context) {
     float* ple_emb_dev = nullptr;
     float* ple_scratch = nullptr;
     if (has_ple) {
+        // --ple-file: the table comes from that GGUF file (unsloth's engram *.gguf_file, or a table exported from a pack)
+        // instead of the pack's own copy, so packs that share one table need not each hold it. The type, row width and
+        // row count are the file's; the width is checked against the model below, and the rows against its hash heads.
+        const std::string ple_path = o.ple_file.empty() ? o.model : o.ple_file;
         if (!o.ple_io_given && basalt::core::current_device_integrated()) {
-            const uint64_t table_b = basalt::kernels::PleTable::table_bytes(o.model);
+            const uint64_t table_b = basalt::kernels::PleTable::table_bytes(ple_path);
             size_t own_free = 0, own_total = 0;
             if (!basalt::core::nvml_device_memory(own_free, own_total)) own_free = 0;
             AutoPleInputs ap;
@@ -76,25 +80,40 @@ int vision(Context& context) {
             pio.keepalive_window_s = 60.0;
             if (pio.mode != basalt::kernels::PleIo::Direct) pio.keepalive_ms = 0;
         }
-        if (!ple_table.open(o.model, err, pio)) {
+        if (!ple_table.open(ple_path, err, pio)) {
             return fatal_start_error(err);
         }
         // a token's sixteen rows are one hidden-wide vector: the table's row width is the model's (n_embd / 16)
         if ((int64_t) ple_table.head_dim() * basalt::kernels::PLE_N_HEADS != g.n_embd) {
             basalt::log::error("basalt generate", "%s: the n-gram table's rows are %d wide; the model's hidden size %lld needs %lld",
-                               o.model.c_str(), ple_table.head_dim(), (long long) g.n_embd,
+                               ple_path.c_str(), ple_table.head_dim(), (long long) g.n_embd,
                                (long long) (g.n_embd / basalt::kernels::PLE_N_HEADS));
             return 1;
         }
+        // the hash heads address rows [offset[h], offset[h] + vocab[h]): the table must hold every one of them
+        {
+            constexpr int last = basalt::kernels::PLE_N_HEADS - 1;
+            const uint64_t needed = ple_consts.offset[last] + ple_consts.vocab[last];
+            if (ple_table.rows() < needed) {
+                basalt::log::error("basalt generate", "%s: the n-gram table holds %llu rows; the model's hash heads address "
+                                   "up to row %llu, so it is another model's table or a damaged one", ple_path.c_str(),
+                                   (unsigned long long) ple_table.rows(), (unsigned long long) needed);
+                return 1;
+            }
+        }
+        if (!o.ple_file.empty())
+            basalt::log::info("basalt generate", "n-gram table from --ple-file: %s holds it as %s, %llu rows of %d values "
+                 "(--ple-io %s); the pack's own table is not read", o.ple_file.c_str(), ple_table.format(),
+                 (unsigned long long) ple_table.rows(), ple_table.head_dim(), o.ple_io.c_str());
         if (pio.mode == basalt::kernels::PleIo::Direct) {
             // --ple-io direct's random reads (up to --ple-inflight at once) are for SSDs; a rotational disk can take
             // minutes for one prompt chunk's rows.  Recommended, not forced.
             std::string dev;
-            if (basalt::platform::disk_rotational(o.model, dev) == 1)
+            if (basalt::platform::disk_rotational(ple_path, dev) == 1)
                 basalt::log::warn("basalt generate", "the n-gram table (%s) is on a rotational disk (%s): "
                                      "--ple-io direct reads it at random and can stall a prompt for minutes. "
                                      "--ple-io ram (it then needs RAM for the table) or the model on an SSD is "
-                                     "recommended", o.model.c_str(), dev.c_str());
+                                     "recommended", ple_path.c_str(), dev.c_str());
         }
         if (pio.keepalive_ms > 0)
             basalt::log::info("basalt generate", "the SSD is kept awake while rows are read: one page of the table after "

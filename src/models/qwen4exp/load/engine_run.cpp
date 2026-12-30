@@ -347,11 +347,14 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     const bool no_spec = cli::normalize_speculation_options(o);
     basalt::core::layer_set_shared_early(true);
     {
-        // the source tensors hold the PLE table (a pack without per-layer embeddings has neither it nor the layer's weights)
+        // the source tensors hold the PLE table (a pack without per-layer embeddings has neither it nor the layer's
+        // weights); with --ple-file the table comes from that file, so the pack need not hold one
         try {
             const basalt::GgufModel model(o.native_shards);
-            if (model.find("per_layer_token_embd.weight") == nullptr && model.find("blk.1.ple_key.weight") != nullptr) {
-                basalt::log::error("basalt generate", "%s has no per_layer_token_embd.weight", o.model.c_str());
+            if (o.ple_file.empty() && model.find("per_layer_token_embd.weight") == nullptr &&
+                model.find("blk.1.ple_key.weight") != nullptr) {
+                basalt::log::error("basalt generate", "%s has no per_layer_token_embd.weight (give one with --ple-file)",
+                                   o.model.c_str());
                 return 2;
             }
         } catch (const std::exception& e) {

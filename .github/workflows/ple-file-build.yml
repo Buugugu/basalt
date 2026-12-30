@@ -1,0 +1,58 @@
+# The `ple-file` branch's engine for Windows x64, built from the v0.12.0 sources with the `--ple-file` patch:
+# Qwen4-35B-A3B and Flash-Next (qwen4exp) only, the toolchain of ci's build jobs (CUDA 13.0.2, MSVC, Ninja).
+# `bin/basalt.exe` and `bin/basalt-bench.exe` are uploaded with data/flags.toml, which the server reads at run time.
+name: ple-file build (windows-x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ple-file]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/toolchain
+        with:
+          cuda-version: "13.0.2"
+          cache-key: ple-file-windows-x64
+          save: "false"
+          ccache: "false"
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DWERROR=OFF
+          -DBASALT_MODELS=qwen4exp
+          -DBUILD_TESTING=OFF
+          -DBASALT_PYTHON_ENV=OFF
+          -DCMAKE_CUDA_ARCHITECTURES=120
+          -DPython3_EXECUTABLE="$(python -c 'import sys;print(sys.executable.replace(chr(92),"/"))')"
+
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0af93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: basalt-ple-file-windows-x64
+          path: |
+            bin/basalt.exe
+            bin/basalt-bench.exe
+            data/flags.toml
+          if-no-files-found: error
